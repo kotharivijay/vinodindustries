@@ -93,6 +93,21 @@ export async function GET(req: NextRequest) {
   const reproMap = new Map<string, number>()
   for (const r of reproLots) reproMap.set(r.reproNo.toLowerCase().trim(), r.totalThan)
 
+  // Active PC Pali rework lots (PC-RP-N) are fold inputs in exactly the same
+  // way — their than came back from finish stock and is folded as one lot.
+  // Without this the fold program flags "PC-RP-N not found in stock".
+  const pcRpLots = await db.pcPaliReprocessLot.findMany({
+    where: {
+      reproNo: lotNoIn,
+      status: { in: ['pending', 'in-fold', 'in-dyeing', 'finished'] },
+    },
+    select: { reproNo: true, totalThan: true },
+  })
+  for (const r of pcRpLots) {
+    const k = r.reproNo.toLowerCase().trim()
+    reproMap.set(k, (reproMap.get(k) || 0) + r.totalThan)
+  }
+
   // Fold usage (all non-cancelled folds, current + others)
   const foldLots = await db.foldBatchLot.findMany({
     where: { lotNo: lotNoIn, foldBatch: { cancelled: false } },
