@@ -154,6 +154,9 @@ export async function POST(req: NextRequest) {
           party: s.party || lotInfoMap.get(s.lotNo.toLowerCase().trim())?.party || null,
           reason: s.reason || reason,
           sourceDyeSlip: s.sourceDyeSlip ? parseInt(s.sourceDyeSlip) : null,
+          // Picked from finished goods: carries "FP-n · F-B · shade" so the
+          // exact dye batch / colour is kept on the source row.
+          notes: typeof s.notes === 'string' && s.notes.trim() ? s.notes.trim() : null,
         })),
       },
     },

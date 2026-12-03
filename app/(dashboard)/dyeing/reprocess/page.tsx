@@ -39,6 +39,7 @@ const REASONS = [
   { value: 'patchy', label: 'Patchy' },
   { value: 'daagi', label: 'Daagi' },
   { value: 'shade_mismatch', label: 'Shade Mismatch' },
+  { value: 'customer_reject', label: 'Customer Return' },
   { value: 'other', label: 'Other' },
 ]
 
@@ -78,9 +79,36 @@ export default function ReProcessPage() {
     }
     return `RE-PRO-${maxNum + 1}`
   }, [lots])
-  const [sourceLots, setSourceLots] = useState<{ lotNo: string; than: string; reason: string }[]>([
+  // A source row typed by hand has only lotNo/than. One picked from finished
+  // goods also carries the dye slip + a meta line (FP, fold batch, shade,
+  // party) that is saved as the source note.
+  type SourceRow = { lotNo: string; than: string; reason: string; sourceDyeSlip?: number | null; meta?: string; felId?: number; maxThan?: number }
+  const [sourceLots, setSourceLots] = useState<SourceRow[]>([
     { lotNo: '', than: '', reason: 'patchy' },
   ])
+  const [showPicker, setShowPicker] = useState(false)
+
+  // Rows chosen in the finished-goods picker land here; a blank hand-typed
+  // row is dropped so the list starts with the picked lots.
+  function addPickedRows(picked: PickedRow[]) {
+    setSourceLots(prev => {
+      const kept = prev.filter(r => r.lotNo.trim() || r.than.trim())
+      const next = [...kept]
+      for (const p of picked) {
+        const meta = [
+          `FP-${p.finishSlipNo}`,
+          p.dyeSlipNo ? `Dye ${p.dyeSlipNo}` : null,
+          p.foldNo ? `F${p.foldNo}-B${p.batchNo ?? '?'}` : null,
+          p.shade ? `${p.shade}${p.shadeDescription ? ` (${p.shadeDescription})` : ''}` : null,
+          p.party,
+          p.delivered ? (p.challanNo ? `returned from CHK-${p.challanNo}` : 'customer return') : null,
+        ].filter(Boolean).join(' · ')
+        next.push({ lotNo: p.lotNo, than: String(p.than), reason: p.delivered ? 'customer_reject' : reason, sourceDyeSlip: p.dyeSlipNo, meta, felId: p.felId, maxThan: p.max })
+      }
+      return next.length ? next : [{ lotNo: '', than: '', reason }]
+    })
+    setShowPicker(false)
+  }
 
   const toggle = (id: number) => {
     setExpanded(prev => {
@@ -122,7 +150,7 @@ export default function ReProcessPage() {
       const basePayload: any = {
         reason,
         notes: notes || null,
-        sources: validSources.map(s => ({ lotNo: s.lotNo.trim(), than: parseInt(s.than), reason: s.reason })),
+        sources: validSources.map(s => ({ lotNo: s.lotNo.trim(), than: parseInt(s.than), reason: s.reason, sourceDyeSlip: s.sourceDyeSlip ?? null, notes: s.meta ?? null })),
       }
       if (manualReproNo.trim()) basePayload.manualReproNo = manualReproNo.trim().toUpperCase()
       let extras: any = {}
@@ -141,7 +169,7 @@ export default function ReProcessPage() {
           for (const l of data.lots || []) if (l.quality) counts.set(l.quality, (counts.get(l.quality) || 0) + 1)
           const winner = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
           const keptLots = (data.lots || []).filter((l: any) => l.quality === winner).map((l: any) => l.lotNo.toLowerCase())
-          const filteredSources = (basePayload.sources as { lotNo: string; than: number; reason: string }[]).filter(s => keptLots.includes(s.lotNo.toLowerCase()))
+          const filteredSources = (basePayload.sources as { lotNo: string; than: number; reason: string; sourceDyeSlip?: number | null; notes?: string | null }[]).filter(s => keptLots.includes(s.lotNo.toLowerCase()))
           if (filteredSources.length === 0) { setCreateError('No lots left after excluding mismatched quality'); setCreating(false); return }
           basePayload.sources = filteredSources
           extras = { acceptMixedQuality: true }
@@ -353,27 +381,42 @@ export default function ReProcessPage() {
               </div>
 
               <div>
-                <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center justify-between mb-2 gap-2 flex-wrap">
                   <label className="text-xs font-medium text-gray-600 dark:text-gray-400">Source Lots (same quality)</label>
-                  <button onClick={addSourceRow} className="text-xs text-purple-600 dark:text-purple-400 font-medium">+ Add Lot</button>
+                  <div className="flex items-center gap-3">
+                    <button onClick={() => setShowPicker(true)}
+                      className="text-xs bg-teal-50 dark:bg-teal-900/20 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800 px-2.5 py-1 rounded-lg font-medium">
+                      📦 Pick from Finished Goods
+                    </button>
+                    <button onClick={addSourceRow} className="text-xs text-purple-600 dark:text-purple-400 font-medium">+ Add Lot</button>
+                  </div>
                 </div>
                 <div className="space-y-2">
                   {sourceLots.map((s, i) => (
-                    <div key={i} className="flex items-center gap-2">
-                      <input type="text" value={s.lotNo} onChange={e => updateSource(i, 'lotNo', e.target.value)}
-                        placeholder="Lot No" className="flex-1 border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100" />
-                      <input type="number" value={s.than} onChange={e => updateSource(i, 'than', e.target.value)}
-                        placeholder="Than" className="w-20 border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 text-center" />
-                      <select value={s.reason} onChange={e => updateSource(i, 'reason', e.target.value)}
-                        className="w-28 border border-gray-300 dark:border-gray-600 rounded-lg px-2 py-2 text-xs bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100">
-                        {REASONS.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
-                      </select>
-                      {sourceLots.length > 1 && (
-                        <button onClick={() => removeSourceRow(i)} className="text-red-400 hover:text-red-600 text-lg">&times;</button>
+                    <div key={i}>
+                      <div className="flex items-center gap-2">
+                        <input type="text" value={s.lotNo} onChange={e => updateSource(i, 'lotNo', e.target.value)} readOnly={!!s.felId}
+                          placeholder="Lot No" className={`flex-1 border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 ${s.felId ? 'font-medium text-teal-700 dark:text-teal-300' : ''}`} />
+                        <input type="number" value={s.than} min={1} max={s.maxThan} onChange={e => updateSource(i, 'than', e.target.value)}
+                          placeholder="Than" className="w-20 border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 text-center" />
+                        <select value={s.reason} onChange={e => updateSource(i, 'reason', e.target.value)}
+                          className="w-28 border border-gray-300 dark:border-gray-600 rounded-lg px-2 py-2 text-xs bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100">
+                          {REASONS.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
+                        </select>
+                        {sourceLots.length > 1 && (
+                          <button onClick={() => removeSourceRow(i)} className="text-red-400 hover:text-red-600 text-lg">&times;</button>
+                        )}
+                      </div>
+                      {s.meta && (
+                        <p className="mt-0.5 ml-1 text-[10px] text-gray-500 dark:text-gray-400 truncate">
+                          {s.meta}{s.maxThan != null && <span className="text-gray-400"> · {s.maxThan} available</span>}
+                          {s.maxThan != null && parseInt(s.than) > s.maxThan && <span className="text-red-500 font-medium"> · exceeds available</span>}
+                        </p>
                       )}
                     </div>
                   ))}
                 </div>
+                {showPicker && <FinishedGoodsPicker onClose={() => setShowPicker(false)} onAdd={addPickedRows} alreadyPicked={new Set(sourceLots.map(r => r.felId).filter((x): x is number => x != null))} />}
               </div>
 
               <div className="flex justify-end gap-3 pt-2">
@@ -545,6 +588,225 @@ export default function ReProcessPage() {
           })}
         </div>
       )}
+    </div>
+  )
+}
+
+// ── Finished-goods picker ────────────────────────────────────────────────────
+// Lists every finish-program lot line still in the finish godown (done, not
+// on a delivery challan / folding slip / despatch), with the dye slip, fold
+// batch, shade and party it came from. Picked rows become RE-PRO sources.
+
+interface FinishedGoodsRow {
+  felId: number
+  finishEntryId: number
+  finishSlipNo: number
+  finishDate: string | null
+  lotNo: string
+  availableThan: number
+  deliveredThan: number
+  challanNo: number | null
+  challanDate: string | null
+  finishedThan: number
+  party: string | null
+  partyTag: string | null
+  quality: string | null
+  dyeSlipId: number | null
+  dyeSlipNo: number | null
+  dyeDate: string | null
+  foldNo: number | null
+  batchNo: number | null
+  shade: string | null
+  shadeDescription: string | null
+  machine: string | null
+}
+
+// than = quantity picked; max = what the row can give (godown stock, or the
+// delivered quantity when picking a customer return); delivered = which tab.
+type PickedRow = FinishedGoodsRow & { than: number; max: number; delivered: boolean }
+type PickerMode = 'godown' | 'delivered'
+
+function useDebounced(value: string, delay = 350) {
+  const [v, setV] = useState(value)
+  useEffect(() => { const t = setTimeout(() => setV(value), delay); return () => clearTimeout(t) }, [value, delay])
+  return v
+}
+
+function FinishedGoodsPicker({ onClose, onAdd, alreadyPicked }: { onClose: () => void; onAdd: (rows: PickedRow[]) => void; alreadyPicked: Set<number> }) {
+  const [mode, setMode] = useState<PickerMode>('godown')
+  const [q, setQ] = useState('')
+  const dq = useDebounced(q)
+  // Godown stock is one small list, filtered client-side. Delivered history is
+  // large, so the server needs a party / lot search term before it answers.
+  const key = mode === 'godown'
+    ? '/api/dyeing/reprocess/finished-goods?mode=godown'
+    : dq.trim().length >= 2 ? `/api/dyeing/reprocess/finished-goods?mode=delivered&q=${encodeURIComponent(dq.trim())}` : null
+  const { data, error, isLoading } = useSWR<{ rows: FinishedGoodsRow[]; totalThan: number; deliveredThan: number; needsFilter?: boolean }>(key, fetcher, { keepPreviousData: true })
+  const [picked, setPicked] = useState<Map<number, number>>(new Map()) // felId → than
+  const maxOf = (r: FinishedGoodsRow) => (mode === 'godown' ? r.availableThan : r.deliveredThan)
+  const switchMode = (m: PickerMode) => { if (m !== mode) { setMode(m); setPicked(new Map()) } }
+
+  const rows = useMemo(() => {
+    const all = (data?.rows || []).filter(r => !alreadyPicked.has(r.felId) && maxOf(r) > 0)
+    const term = q.trim().toLowerCase()
+    if (!term || mode === 'delivered') return all
+    return all.filter(r =>
+      r.lotNo.toLowerCase().includes(term) ||
+      (r.party || '').toLowerCase().includes(term) ||
+      (r.shade || '').toLowerCase().includes(term) ||
+      (r.quality || '').toLowerCase().includes(term) ||
+      `fp-${r.finishSlipNo}`.includes(term) || String(r.finishSlipNo) === term ||
+      (r.dyeSlipNo != null && (String(r.dyeSlipNo) === term || `dye ${r.dyeSlipNo}`.includes(term))) ||
+      (r.foldNo != null && `f${r.foldNo}-b${r.batchNo ?? ''}`.startsWith(term)),
+    )
+  }, [data, q, mode, alreadyPicked]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Group: party → finish program
+  const groups = useMemo(() => {
+    const byParty = new Map<string, Map<number, FinishedGoodsRow[]>>()
+    for (const r of rows) {
+      const p = r.party || 'Unknown party'
+      if (!byParty.has(p)) byParty.set(p, new Map())
+      const fps = byParty.get(p)!
+      if (!fps.has(r.finishSlipNo)) fps.set(r.finishSlipNo, [])
+      fps.get(r.finishSlipNo)!.push(r)
+    }
+    return [...byParty.entries()].sort((a, b) => a[0].localeCompare(b[0]))
+  }, [rows])
+
+  const toggle = (r: FinishedGoodsRow) => setPicked(prev => {
+    const n = new Map(prev)
+    if (n.has(r.felId)) n.delete(r.felId); else n.set(r.felId, maxOf(r))
+    return n
+  })
+  const setThan = (felId: number, v: string) => setPicked(prev => { const n = new Map(prev); n.set(felId, Math.max(0, parseInt(v) || 0)); return n })
+
+  const pickedRows: PickedRow[] = useMemo(() => {
+    const byId = new Map((data?.rows || []).map(r => [r.felId, r]))
+    return [...picked.entries()]
+      .filter(([id]) => byId.has(id))
+      .map(([id, than]) => { const r = byId.get(id)!; return { ...r, than, max: maxOf(r), delivered: mode === 'delivered' } })
+      .filter(r => r.lotNo && r.than > 0)
+  }, [picked, data, mode]) // eslint-disable-line react-hooks/exhaustive-deps
+  const pickedThan = pickedRows.reduce((s, r) => s + r.than, 0)
+  const overLimit = pickedRows.some(r => r.than > r.max)
+  const listTotal = rows.reduce((s, r) => s + maxOf(r), 0)
+
+  return (
+    <div className="fixed inset-0 z-[60] flex items-start justify-center pt-4 bg-black/50 p-3" onClick={onClose}>
+      <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between px-5 py-3 border-b border-gray-200 dark:border-gray-700">
+          <div>
+            <h3 className="text-base font-bold text-gray-800 dark:text-gray-100">Pick Finished Goods for Re-Process</h3>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400">
+              {error ? 'Failed to load'
+                : mode === 'godown'
+                  ? (data ? `${rows.length} lines · ${listTotal} than in finish godown` : 'Loading…')
+                  : (key == null ? 'Type a party name or lot number to search delivered goods' : data && !isLoading ? `${rows.length} delivered lines · ${listTotal} than` : 'Searching…')}
+            </p>
+          </div>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 text-xl">&times;</button>
+        </div>
+
+        <div className="px-5 py-3 border-b border-gray-100 dark:border-gray-700 space-y-2">
+          <div className="flex rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden text-xs font-medium">
+            <button onClick={() => switchMode('godown')}
+              className={`flex-1 px-3 py-1.5 ${mode === 'godown' ? 'bg-teal-600 text-white' : 'bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700'}`}>
+              In Finish Godown
+            </button>
+            <button onClick={() => switchMode('delivered')}
+              className={`flex-1 px-3 py-1.5 border-l border-gray-200 dark:border-gray-700 ${mode === 'delivered' ? 'bg-orange-600 text-white' : 'bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700'}`}>
+              Delivered · Customer Return
+            </button>
+          </div>
+          <input
+            autoFocus
+            type="text"
+            value={q}
+            onChange={e => setQ(e.target.value)}
+            placeholder={mode === 'godown' ? 'Filter party, lot, FP no, dye slip, F-B, shade, quality…' : 'Party name or lot number (e.g. Narayanji, NM-806)…'}
+            className="w-full border border-gray-300 dark:border-gray-600 rounded-lg px-3 py-2 text-sm bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100"
+          />
+          {mode === 'delivered' && (
+            <p className="text-[10px] text-orange-700 dark:text-orange-300">
+              These than were already delivered. Pick them only for cloth the customer has physically returned for re-processing.
+            </p>
+          )}
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-5 py-3 space-y-4">
+          {key && !data && !error && <p className="text-sm text-gray-400 text-center py-8">Loading finished goods…</p>}
+          {key == null && <p className="text-sm text-gray-400 text-center py-8">Type at least 2 letters of the party name or lot number.</p>}
+          {key && data && groups.length === 0 && <p className="text-sm text-gray-400 text-center py-8">Nothing matches.</p>}
+          {groups.map(([party, fps]) => (
+            <div key={party}>
+              <div className="flex items-center justify-between mb-1.5">
+                <p className="text-xs font-bold text-gray-700 dark:text-gray-200 uppercase tracking-wide">{party}</p>
+                <span className="text-[10px] text-gray-400">{[...fps.values()].flat().reduce((s, r) => s + maxOf(r), 0)} than</span>
+              </div>
+              <div className="space-y-2">
+                {[...fps.entries()].sort((a, b) => b[0] - a[0]).map(([fp, lines]) => (
+                  <div key={fp} className="rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden">
+                    <div className="flex items-center justify-between bg-gray-50 dark:bg-gray-700/50 px-3 py-1.5">
+                      <span className="text-xs font-semibold text-gray-700 dark:text-gray-200">FP-{fp}</span>
+                      <span className="text-[10px] text-gray-500 dark:text-gray-400">{lines[0].finishDate ? new Date(lines[0].finishDate).toLocaleDateString('en-IN') : ''} · {lines.reduce((s, r) => s + maxOf(r), 0)} than</span>
+                    </div>
+                    <div className="divide-y divide-gray-100 dark:divide-gray-700">
+                      {lines.map(r => {
+                        const on = picked.has(r.felId)
+                        const max = maxOf(r)
+                        const val = picked.get(r.felId) ?? max
+                        return (
+                          <label key={r.felId} className={`flex items-center gap-3 px-3 py-2 cursor-pointer ${on ? 'bg-teal-50 dark:bg-teal-900/20' : 'hover:bg-gray-50 dark:hover:bg-gray-700/40'}`}>
+                            <input type="checkbox" checked={on} onChange={() => toggle(r)} className="h-4 w-4 accent-teal-600 shrink-0" />
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-sm font-medium text-teal-700 dark:text-teal-300">{r.lotNo}</span>
+                                {r.quality && <span className="text-[10px] text-gray-500 dark:text-gray-400">{r.quality}</span>}
+                              </div>
+                              <div className="flex items-center gap-1.5 flex-wrap mt-0.5 text-[10px]">
+                                {r.dyeSlipNo != null && <span className="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300">Dye {r.dyeSlipNo}{r.dyeDate ? ` · ${new Date(r.dyeDate).toLocaleDateString('en-IN')}` : ''}</span>}
+                                {r.foldNo != null && <span className="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300">F{r.foldNo}-B{r.batchNo ?? '?'}</span>}
+                                {r.shade && <span className="px-1.5 py-0.5 rounded bg-purple-50 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300">{r.shade}{r.shadeDescription ? ` (${r.shadeDescription})` : ''}</span>}
+                                {r.machine && <span className="text-gray-400">{r.machine}</span>}
+                                {mode === 'delivered' && r.challanNo != null && <span className="px-1.5 py-0.5 rounded bg-orange-50 dark:bg-orange-900/30 text-orange-700 dark:text-orange-300">CHK-{r.challanNo}{r.challanDate ? ` · ${new Date(r.challanDate).toLocaleDateString('en-IN')}` : ''}</span>}
+                                {mode === 'delivered' && r.challanNo == null && <span className="px-1.5 py-0.5 rounded bg-orange-50 dark:bg-orange-900/30 text-orange-700 dark:text-orange-300">despatched</span>}
+                              </div>
+                            </div>
+                            <div className="text-right shrink-0">
+                              {on ? (
+                                <input type="number" min={1} max={max} value={val} onClick={e => e.stopPropagation()} onChange={e => setThan(r.felId, e.target.value)}
+                                  className={`w-16 border rounded-lg px-2 py-1 text-sm text-center bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 ${val > max ? 'border-red-400' : 'border-gray-300 dark:border-gray-600'}`} />
+                              ) : (
+                                <span className="text-sm font-bold text-gray-700 dark:text-gray-200">{max}</span>
+                              )}
+                              <p className="text-[9px] text-gray-400">{mode === 'godown' ? `of ${r.finishedThan} fin.` : 'delivered'}</p>
+                            </div>
+                          </label>
+                        )
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="flex items-center justify-between gap-3 px-5 py-3 border-t border-gray-200 dark:border-gray-700">
+          <span className="text-xs text-gray-500 dark:text-gray-400">
+            {pickedRows.length} line{pickedRows.length === 1 ? '' : 's'} · {pickedThan} than
+            {overLimit && <span className="text-red-500 font-medium ml-2">exceeds available</span>}
+          </span>
+          <div className="flex gap-2">
+            <button onClick={onClose} className="px-4 py-2 text-sm text-gray-500 dark:text-gray-400 font-medium">Cancel</button>
+            <button onClick={() => onAdd(pickedRows)} disabled={pickedRows.length === 0 || overLimit}
+              className="px-5 py-2 bg-teal-600 hover:bg-teal-700 text-white text-sm font-medium rounded-lg disabled:opacity-50">
+              Add {pickedRows.length > 0 ? `${pickedRows.length} lot${pickedRows.length === 1 ? '' : 's'}` : ''} to RE-PRO
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   )
 }
