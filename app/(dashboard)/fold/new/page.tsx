@@ -7,11 +7,15 @@ import * as XLSX from 'xlsx'
 
 const fetcher = (url: string) => fetch(url).then(r => r.json())
 
+// Hyphen/space/dot-insensitive: "RP5", "rp 5" and "pcrp5" all find "PC-RP-5".
+const squash = (s: string) => s.toLowerCase().replace(/[\s.\-_/]+/g, '')
 function matchesSearch(l: LotStockItem, query: string): boolean {
   const tokens = query.toLowerCase().split(/[\s,]+/).filter(Boolean)
   if (tokens.length === 0) return true
   const fields = [l.lotNo, l.party, l.quality, l.markas].map(s => (s ?? '').toLowerCase())
-  return tokens.every(token => fields.some(field => field.includes(token)))
+  if (tokens.every(token => fields.some(field => field.includes(token)))) return true
+  const squashedQuery = squash(query.replace(/,/g, ' '))
+  return squashedQuery.length > 0 && fields.some(field => squash(field).includes(squashedQuery))
 }
 
 interface LotStockItem {
