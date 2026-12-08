@@ -87,7 +87,11 @@ export async function GET() {
     const g = grey.get(lot) || 0
     const o = ob.get(lot) || 0
     const stock = g + o
-    if (stock === 0) continue // virtual lots (e.g. RE-PRO) — skip
+    // Only true virtual lots (RE-PRO-n, PC-RP-n) are exempt: they never have
+    // a grey row. Any other lot with zero grey but fold/finish/despatch
+    // usage is exactly the anomaly this check exists to surface (e.g. a
+    // grey inward row blanked out after the cloth was already despatched).
+    if (/^(RE-PRO|PC-RP)-/.test(lot)) continue
 
     const stages: Record<string, number> = {
       despatch: desp.get(lot) || 0,
