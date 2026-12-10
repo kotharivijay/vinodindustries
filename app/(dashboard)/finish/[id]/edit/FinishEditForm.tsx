@@ -249,7 +249,7 @@ export default function FinishEditForm({ id }: { id: string }) {
       router.push('/finish')
     } else {
       const d = await res.json().catch(() => ({}))
-      setError(d.error ?? 'Failed to save')
+      setError(Array.isArray(d.messages) && d.messages.length ? d.messages.join('\n') : (d.error ?? 'Failed to save'))
       setSaving(false)
     }
   }
@@ -265,7 +265,7 @@ export default function FinishEditForm({ id }: { id: string }) {
         <h1 className="text-xl font-bold text-gray-800">Edit Finish Slip</h1>
       </div>
 
-      {error && <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg px-4 py-3 mb-4 text-sm">{error}</div>}
+      {error && <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg px-4 py-3 mb-4 text-sm whitespace-pre-line">{error}</div>}
 
       <form onSubmit={handleSubmit}>
         {/* Slip Details */}

@@ -130,7 +130,15 @@ export async function GET() {
     const add = (l: SlipLot) => {
       const key = l.lotNo.toLowerCase().trim()
       const existing = byKey.get(key)
-      if (existing) existing.than += l.than
+      if (existing) {
+        existing.than += l.than
+        // Same lot dyed directly AND coming back from a PC-RP on this slip:
+        // keep the rework link so the finish row still merges the PC-RP.
+        if (l.pcReprocessLotId && !existing.pcReprocessLotId) {
+          existing.pcReprocessLotId = l.pcReprocessLotId
+          existing.reproNo = l.reproNo
+        }
+      }
       else byKey.set(key, { ...l })
     }
     for (const l of lots) {

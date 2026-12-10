@@ -1372,7 +1372,7 @@ export default function FinishStockPage() {
         return
       } else {
         const d = await res.json().catch(() => ({}))
-        setFinishError(d.error ?? 'Failed to save')
+        setFinishError(Array.isArray(d.messages) && d.messages.length ? d.messages.join('\n') : (d.error ?? 'Failed to save'))
         setFinishSaving(false)
       }
     } catch {
@@ -1411,7 +1411,7 @@ export default function FinishStockPage() {
       })
       if (!res.ok) {
         const d = await res.json().catch(() => ({}))
-        return { ok: false, error: d.error || `Failed (${res.status})` }
+        return { ok: false, error: Array.isArray(d.messages) && d.messages.length ? d.messages.join('\n') : (d.error || `Failed (${res.status})`) }
       }
       setSelectedLots(new Map())
       setQuickCreateOpen(false)
@@ -3412,7 +3412,7 @@ export default function FinishStockPage() {
                     </div>
 
                     {finishError && (
-                      <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 rounded-lg px-4 py-3 text-sm">{finishError}</div>
+                      <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 rounded-lg px-4 py-3 text-sm whitespace-pre-line">{finishError}</div>
                     )}
 
                     {/* Date + Slip No */}
@@ -4193,7 +4193,7 @@ function QuickCreateFinishModal({ selectedCount, selectedThan, parties, defaultS
                 className="mt-0.5 w-full px-3 py-1.5 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-sm" />
             </label>
           </div>
-          {error && <p className="text-xs text-rose-600 dark:text-rose-400">{error}</p>}
+          {error && <p className="text-xs text-rose-600 dark:text-rose-400 whitespace-pre-line">{error}</p>}
         </div>
         <div className="px-5 py-3 border-t border-gray-200 dark:border-gray-700 flex justify-end gap-2">
           <button onClick={onClose}

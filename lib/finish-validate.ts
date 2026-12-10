@@ -56,22 +56,25 @@ export async function validateFinishLotThan(
             : null)
     // A PC-rework dye slip carries the lot code "PC-RP-n"; the finish stock
     // route expands it into the ORIGINAL lot numbers, so a merge-back finish
-    // row claims e.g. SAM-282-RAVI against that slip. Resolve the claim
-    // through the PC-RP's sources — the ceiling is what that original lot
-    // contributed to the rework.
-    if (!srcLot) {
-      const rpCodes = (source.lots.length ? source.lots.map((l: any) => l.lotNo) : [source.lotNo])
-        .filter((c: string | null) => c && /^PC-RP-\d+$/i.test(c.trim()))
-      if (rpCodes.length) {
-        const rps = await db.pcPaliReprocessLot.findMany({
-          where: { reproNo: { in: rpCodes.map((c: string) => c.trim().toUpperCase()), mode: 'insensitive' } },
-          select: { sources: { select: { originalLotNo: true, than: true } } },
-        })
-        let contributed = 0
-        for (const rp of rps) for (const s of rp.sources) {
-          if (s.originalLotNo.toLowerCase().trim() === lotKey) contributed += s.than
-        }
-        if (contributed > 0) srcLot = { lotNo: lotKey.toUpperCase(), than: contributed }
+    // row claims e.g. SAM-282-RAVI against that slip. Add what that original
+    // lot contributed to the rework. This is ADDED to any direct row of the
+    // same lot: one slip can dye SBP-RD-673 x2 directly AND PC-RP-4 (which
+    // holds 1 more SBP-RD-673), and the stock route shows them as one row of 3.
+    const rpCodes = (source.lots.length ? source.lots.map((l: any) => l.lotNo) : [source.lotNo])
+      .filter((c: string | null) => c && /^PC-RP-\d+$/i.test(c.trim()))
+    if (rpCodes.length) {
+      const rps = await db.pcPaliReprocessLot.findMany({
+        where: { reproNo: { in: rpCodes.map((c: string) => c.trim().toUpperCase()), mode: 'insensitive' } },
+        select: { sources: { select: { originalLotNo: true, than: true } } },
+      })
+      let contributed = 0
+      for (const rp of rps) for (const s of rp.sources) {
+        if (s.originalLotNo.toLowerCase().trim() === lotKey) contributed += s.than
+      }
+      if (contributed > 0) {
+        srcLot = srcLot
+          ? { lotNo: srcLot.lotNo, than: srcLot.than + contributed }
+          : { lotNo: lotKey.toUpperCase(), than: contributed }
       }
     }
     if (!srcLot) {
